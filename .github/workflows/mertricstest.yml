@@ -37,20 +37,17 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v2
 
-      - name: Download autotests binaries
-        uses: robinraju/release-downloader@v1.8
-        with:
-          repository: Yandex-Practicum/go-autotests
-          latest: true
-          fileName: "*"
-          out-file-path: .tools
-          token: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Setup autotest binary
+      - name: Build autotest binaries
+        env:
+          GOTOOLCHAIN: go1.27.1
         run: |
-          chmod -R +x $GITHUB_WORKSPACE/.tools
-          mv $GITHUB_WORKSPACE/.tools/metricstest_v2 /usr/local/bin/metricstest
-          mv $GITHUB_WORKSPACE/.tools/random /usr/local/bin/random
+          cd "$RUNNER_TEMP"
+          module=github.com/Yandex-Practicum/go-autotests@v0.13.8
+          go mod download "$module"
+          source_dir="$(go list -m -f '{{.Dir}}' "$module")"
+          cd "$source_dir"
+          go test -mod=readonly -c -o /usr/local/bin/metricstest ./cmd/metricstest_v2
+          go build -mod=readonly -o /usr/local/bin/random ./cmd/random
 
       - name: Setup go deps
         run: |
