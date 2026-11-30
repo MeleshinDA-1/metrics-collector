@@ -104,7 +104,11 @@ func Run(ctx context.Context, serverConfig config.ServerConfig) error {
 			}
 
 			if serverConfig.StoreInterval == 0 {
-				metricsEndpoints = metrics.NewPersistingMetricsHandler(metricsHandler, fileRepository)
+				persistingHandler, err := metrics.NewPersistingMetricsHandler(metricsHandler, fileRepository)
+				if err != nil {
+					return err
+				}
+				metricsEndpoints = persistingHandler
 			} else {
 				flusher := NewFlusher(storage, fileRepository)
 				go func() {

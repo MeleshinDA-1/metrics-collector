@@ -73,7 +73,11 @@ func TestAuditSuccessfulUpdatesAndContinue(t *testing.T) {
 			var endpoints handler.MetricsEndpoints = metricsHandler
 			fileRepo := &repository.FileMetricsRepository{FilePath: filepath.Join(t.TempDir(), "metrics.json")}
 			if persistent {
-				endpoints = NewPersistingMetricsHandler(metricsHandler, fileRepo)
+				persistingHandler, err := NewPersistingMetricsHandler(metricsHandler, fileRepo)
+				if err != nil {
+					t.Fatal(err)
+				}
+				endpoints = persistingHandler
 			}
 			router := handler.NewRouter(endpoints, health.NewPingHandler(nil), "secret")
 			updates := []struct {
@@ -272,7 +276,11 @@ func TestAuditSkipsStorageAndFlushFailures(t *testing.T) {
 			defer closeAudit(t, metricsHandler)
 			var endpoints handler.MetricsEndpoints = metricsHandler
 			if failure == "flush" {
-				endpoints = NewPersistingMetricsHandler(metricsHandler, &repository.FileMetricsRepository{FilePath: t.TempDir()})
+				persistingHandler, err := NewPersistingMetricsHandler(metricsHandler, &repository.FileMetricsRepository{FilePath: t.TempDir()})
+				if err != nil {
+					t.Fatal(err)
+				}
+				endpoints = persistingHandler
 			}
 			router := handler.NewRouter(endpoints, health.NewPingHandler(nil), "")
 			for _, update := range []struct{ path, body string }{

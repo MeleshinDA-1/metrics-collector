@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"time"
 
@@ -19,15 +20,10 @@ func NewFlusher(
 	storage repository.MetricsSnapshotProvider,
 	metricsRepository repository.MetricsRepository,
 ) *Flusher {
-	if metricsRepository == nil {
-		panic("metrics repository is required")
-	}
-
-	f := &Flusher{
+	return &Flusher{
 		storage:           storage,
 		metricsRepository: metricsRepository,
 	}
-	return f
 }
 
 // Start сохраняет снимок каждые StoreInterval секунд до отмены ctx.
@@ -38,6 +34,9 @@ func (f *Flusher) Start(
 ) error {
 	if serverConfig.StoreInterval <= 0 {
 		return nil
+	}
+	if f.metricsRepository == nil {
+		return errors.New("metrics repository is required")
 	}
 
 	ticker := time.NewTicker(time.Duration(serverConfig.StoreInterval) * time.Second)

@@ -36,7 +36,10 @@ func TestUpdateMetricsSavesSynchronously(t *testing.T) {
 		FilePath: filepath.Join(t.TempDir(), "metrics.json"),
 	}
 	storage := repository.NewMemStorage()
-	metricsHandler := NewPersistingMetricsHandler(NewMetricsHandler(storage), fileRepository)
+	metricsHandler, err := NewPersistingMetricsHandler(NewMetricsHandler(storage), fileRepository)
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	response := handleUpdateMetricsWithHandler(metricsHandler, updateMetricsRequest{
 		method:      http.MethodPost,
@@ -68,7 +71,10 @@ func TestUpdateMetricsSavesSynchronously(t *testing.T) {
 func TestUpdateMetricsJSONSavesSynchronously(t *testing.T) {
 	storage := repository.NewMemStorage()
 	metricsRepository := &metricsRepositorySpy{}
-	metricsHandler := NewPersistingMetricsHandler(NewMetricsHandler(storage), metricsRepository)
+	metricsHandler, err := NewPersistingMetricsHandler(NewMetricsHandler(storage), metricsRepository)
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	request := httptest.NewRequest(
 		http.MethodPost,
