@@ -1,4 +1,4 @@
-name: go vet test
+name: autotests
 
 on:
   pull_request:
@@ -6,30 +6,9 @@ on:
     branches:
       - main
 
+permissions:
+  contents: read
+
 jobs:
-  statictest:
-    runs-on: ubuntu-latest
-    container: golang:1.26
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v2
-
-      - name: Check Go formatting
-        shell: bash
-        run: |
-          unformatted=$(git -c safe.directory="$GITHUB_WORKSPACE" ls-files -z -- '*.go' | xargs -0 gofmt -l)
-          if [ -n "$unformatted" ]; then
-            echo "Run gofmt on these files:"
-            printf '%s\n' "$unformatted"
-            exit 1
-          fi
-
-      - name: Build statictest binary
-        env:
-          GOBIN: /usr/local/bin
-          GOTOOLCHAIN: go1.27.1
-        run: go install github.com/Yandex-Practicum/go-autotests/cmd/statictest@v0.13.8
-
-      - name: Run statictest
-        run: |
-          go vet -vettool=$(which statictest) ./...
+  autotests:
+    uses: practicum-go-resources/workflows/.github/workflows/statictest.yaml@v1
