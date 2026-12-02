@@ -3,6 +3,7 @@ package pool
 import "sync"
 
 // Pool нельзя копировать после первого использования.
+// Для T используйте указатель на тип с методом Reset на указательном получателе.
 type Pool[T interface{ Reset() }] struct {
 	items sync.Pool
 }
