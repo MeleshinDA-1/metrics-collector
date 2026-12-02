@@ -8,11 +8,19 @@ type Pool[T interface{ Reset() }] struct {
 }
 
 func New[T interface{ Reset() }](newItem func() T) *Pool[T] {
-	return &Pool[T]{items: sync.Pool{New: func() any { return newItem() }}}
+	p := &Pool[T]{}
+	if newItem != nil {
+		p.items.New = func() any { return newItem() }
+	}
+	return p
 }
 
 func (p *Pool[T]) Get() T {
-	return p.items.Get().(T)
+	if item := p.items.Get(); item != nil {
+		return item.(T)
+	}
+	var zero T
+	return zero
 }
 
 func (p *Pool[T]) Put(item T) {
