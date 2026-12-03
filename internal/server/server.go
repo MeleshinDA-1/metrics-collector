@@ -3,6 +3,7 @@ package server
 
 import (
 	"context"
+	"crypto/rsa"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -15,6 +16,8 @@ import (
 	"github.com/MeleshinDA-1/metrics-collector/internal/handler"
 	"github.com/MeleshinDA-1/metrics-collector/internal/handler/health"
 	"github.com/MeleshinDA-1/metrics-collector/internal/handler/metrics"
+	"github.com/MeleshinDA-1/metrics-collector/internal/handler/middleware"
+	"github.com/MeleshinDA-1/metrics-collector/internal/metriccrypto"
 	"github.com/MeleshinDA-1/metrics-collector/internal/repository"
 	"github.com/MeleshinDA-1/metrics-collector/internal/retry"
 	"github.com/golang-migrate/migrate/v4"
@@ -27,9 +30,17 @@ const shutdownTimeout = 5 * time.Second
 
 // Run инициализирует хранилище и аудит, обслуживает HTTP до отмены ctx или ошибки.
 // DSN PostgreSQL приоритетнее файлового хранения и требует миграций в ./migrations.
-// Штатная остановка ждёт завершения запросов до пяти секунд, затем сохраняет снимок,
+// Штатная остановка ждёт завершения запросов, затем сохраняет снимок,
 // если файловое хранение включено.
 func Run(ctx context.Context, serverConfig config.ServerConfig) error {
+	var private *rsa.PrivateKey
+	if serverConfig.CryptoKey != "" {
+		var err error
+		private, err = metriccrypto.ReadPrivateKey(serverConfig.CryptoKey)
+		if err != nil {
+			return fmt.Errorf("load metrics private key: %w", err)
+		}
+	}
 	ConfigureLogger(serverConfig)
 
 	var observers []audit.Observer
@@ -51,6 +62,7 @@ func Run(ctx context.Context, serverConfig config.ServerConfig) error {
 
 	var pinger health.DBPinger
 	var metricsEndpoints handler.MetricsEndpoints
+	var flusher *Flusher
 	var saveMetrics func(context.Context) error
 	var metricsHandler *metrics.MetricsHandler
 	defer func() {
@@ -110,12 +122,7 @@ func Run(ctx context.Context, serverConfig config.ServerConfig) error {
 				}
 				metricsEndpoints = persistingHandler
 			} else {
-				flusher := NewFlusher(storage, fileRepository)
-				go func() {
-					if err := flusher.Start(ctx, serverConfig); err != nil {
-						slog.Error("unable to save metrics", "error", err)
-					}
-				}()
+				flusher = NewFlusher(storage, fileRepository)
 			}
 
 			saveMetrics = func(ctx context.Context) error {
@@ -124,16 +131,21 @@ func Run(ctx context.Context, serverConfig config.ServerConfig) error {
 		}
 	}
 
+	router := handler.NewRouter(metricsEndpoints, health.NewPingHandler(pinger), serverConfig.Key)
+	if private != nil {
+		router = middleware.DecryptMetrics(private, router)
+	}
 	httpServer := &http.Server{
-		Addr: serverConfig.Address,
-		Handler: handler.NewRouter(
-			metricsEndpoints,
-			health.NewPingHandler(pinger),
-			serverConfig.Key,
-		),
+		Addr:    serverConfig.Address,
+		Handler: router,
 	}
 
 	group, groupCtx := errgroup.WithContext(ctx)
+	if flusher != nil {
+		group.Go(func() error {
+			return flusher.Start(groupCtx, serverConfig)
+		})
+	}
 
 	group.Go(func() error {
 		if err := httpServer.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
@@ -145,11 +157,7 @@ func Run(ctx context.Context, serverConfig config.ServerConfig) error {
 
 	group.Go(func() error {
 		<-groupCtx.Done()
-
-		shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
-		defer cancel()
-
-		return httpServer.Shutdown(shutdownCtx)
+		return httpServer.Shutdown(context.WithoutCancel(ctx))
 	})
 
 	if err := group.Wait(); err != nil {

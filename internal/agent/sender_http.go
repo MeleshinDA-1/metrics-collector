@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/MeleshinDA-1/metrics-collector/internal/hash"
+	"github.com/MeleshinDA-1/metrics-collector/internal/metriccrypto"
 )
 
 const (
@@ -48,7 +49,11 @@ func (sender *metricsSender) doPost(ctx context.Context, url string, body []byte
 	}
 
 	req.Header.Set("Content-Type", jsonMediaType)
-	req.Header.Set("Content-Encoding", gzipEncoding)
+	encoding := gzipEncoding
+	if sender.publicKey != nil {
+		encoding = metriccrypto.ContentEncoding
+	}
+	req.Header.Set("Content-Encoding", encoding)
 	if signature != "" {
 		req.Header.Set(hash.Header, signature)
 	}

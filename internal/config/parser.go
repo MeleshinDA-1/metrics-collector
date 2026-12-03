@@ -5,6 +5,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"os"
 	"reflect"
 	"strconv"
 	"strings"
@@ -13,7 +14,7 @@ import (
 	"github.com/caarlos0/env/v11"
 )
 
-// ParseConfig читает значения по умолчанию из flag, затем args; env переопределяет флаги.
+// ParseConfig применяет настройки в порядке приоритета: окружение, флаги, JSON, значения по умолчанию.
 // T должен быть структурой с экспортированными полями
 // string, int, bool или time.Duration и тегами flag вида "name,default=value".
 // Длительности задаются целыми секундами или строками длительности Go.
@@ -32,7 +33,12 @@ func ParseConfig[T any](args []string) (T, error) {
 }
 
 func parseConfigFromEnv[T any](cfg *T) error {
+	variables := env.ToMap(os.Environ())
+	if file := variables["STORE_FILE"]; file != "" {
+		variables["FILE_STORAGE_PATH"] = file
+	}
 	err := env.ParseWithOptions(cfg, env.Options{
+		Environment: variables,
 		FuncMap: map[reflect.Type]env.ParserFunc{
 			reflect.TypeOf(time.Duration(0)): func(s string) (interface{}, error) {
 				return parseDuration(s)
@@ -58,8 +64,20 @@ func parseConfigFromFlags[T any](args []string) (T, error) {
 		}
 	}
 
+	var configPath string
+	flagSet.StringVar(&configPath, "c", "", "path to the JSON configuration file")
+	flagSet.StringVar(&configPath, "config", "", "path to the JSON configuration file")
+
 	if err := flagSet.Parse(args); err != nil {
 		return cfg, err
+	}
+	if path := os.Getenv("CONFIG"); path != "" {
+		configPath = path
+	}
+	if configPath != "" {
+		if err := loadConfigFile(configPath, flagSet, &cfg); err != nil {
+			return cfg, fmt.Errorf("read config %q: %w", configPath, err)
+		}
 	}
 
 	return cfg, nil
@@ -127,9 +145,9 @@ func registerFlag[T any](flagSet *flag.FlagSet, field reflect.StructField, obj *
 }
 
 func parseDuration(value string) (time.Duration, error) {
-	seconds, err := strconv.Atoi(value)
+	_, err := strconv.ParseInt(value, 10, 64)
 	if err == nil {
-		return time.Duration(seconds) * time.Second, nil
+		return time.ParseDuration(value + "s")
 	}
 
 	return time.ParseDuration(value)
