@@ -27,16 +27,14 @@ func runCollector(
 		ticker := time.NewTicker(pollInterval)
 		defer ticker.Stop()
 
-		for {
-			snapshot, err := collect(ctx)
+		collectCtx := context.WithoutCancel(ctx)
+		for ctx.Err() == nil {
+			snapshot, err := collect(collectCtx)
 			if err != nil {
 				slog.Error("unable to collect metrics", "error", err)
 			} else {
-				select {
-				case collected <- snapshot:
-				case <-ctx.Done():
-					return
-				}
+				// Получатель читает канал до закрытия, в том числе при остановке.
+				collected <- snapshot
 			}
 
 			select {

@@ -50,6 +50,8 @@ func newMetricsSender(
 
 func (sender *metricsSender) run(ctx context.Context, store *metricsStore) {
 	reports := make(chan struct{}, sender.rateLimit)
+	sendCtx, cancelSend := context.WithCancel(context.WithoutCancel(ctx))
+	defer cancelSend()
 
 	var workers sync.WaitGroup
 	for worker := 1; worker <= sender.rateLimit; worker++ {
@@ -57,16 +59,19 @@ func (sender *metricsSender) run(ctx context.Context, store *metricsStore) {
 		go func() {
 			defer workers.Done()
 
-			sender.runWorker(ctx, worker, reports, store)
+			sender.runWorker(ctx, sendCtx, worker, reports, store)
 		}()
 	}
 
 	sender.scheduleReports(ctx, reports)
+	timeout := time.AfterFunc(shutdownTimeout, cancelSend)
+	defer timeout.Stop()
 	workers.Wait()
 }
 
 func (sender *metricsSender) runWorker(
 	ctx context.Context,
+	sendCtx context.Context,
 	worker int,
 	reports <-chan struct{},
 	store *metricsStore,
@@ -76,11 +81,11 @@ func (sender *metricsSender) runWorker(
 		case <-ctx.Done():
 			return
 		case _, ok := <-reports:
-			if !ok {
+			if !ok || ctx.Err() != nil {
 				return
 			}
 
-			if err := sender.report(ctx, store); err != nil {
+			if err := sender.report(sendCtx, store); err != nil {
 				slog.Error("failed to report metrics", "worker", worker, "error", err)
 			}
 		}
