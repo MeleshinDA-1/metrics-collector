@@ -9,13 +9,13 @@ import (
 // AgentConfig настраивает сбор и отправку метрик.
 type AgentConfig struct {
 	// ServerAddress задаёт host:port или базовый HTTP(S) URL. Без схемы используется HTTP.
-	ServerAddress  string        `env:"ADDRESS" flag:"a,default=localhost:8080" usage:"HTTP server address"`
-	ReportInterval time.Duration `env:"REPORT_INTERVAL" flag:"r,default=10s" usage:"metrics report interval in seconds"`
-	PollInterval   time.Duration `env:"POLL_INTERVAL" flag:"p,default=2s" usage:"metrics poll interval in seconds"`
+	ServerAddress  string        `json:"address" env:"ADDRESS" flag:"a,default=localhost:8080" usage:"HTTP server address"`
+	ReportInterval time.Duration `json:"report_interval" env:"REPORT_INTERVAL" flag:"r,default=10s" usage:"metrics report interval"`
+	PollInterval   time.Duration `json:"poll_interval" env:"POLL_INTERVAL" flag:"p,default=2s" usage:"metrics poll interval"`
 	// Key задаёт ключ HMAC запросов; пустой ключ отключает подпись.
-	Key       string `env:"KEY" flag:"k,default=" usage:"key used to sign outgoing requests"`
-	RateLimit int    `env:"RATE_LIMIT" flag:"l,default=1" usage:"maximum number of simultaneous requests to the server"`
-	CryptoKey string `env:"CRYPTO_KEY" flag:"crypto-key,default=" usage:"path to the RSA public key in PEM format"`
+	Key       string `json:"key" env:"KEY" flag:"k,default=" usage:"key used to sign outgoing requests"`
+	RateLimit int    `json:"rate_limit" env:"RATE_LIMIT" flag:"l,default=1" usage:"maximum number of simultaneous requests to the server"`
+	CryptoKey string `json:"crypto_key" env:"CRYPTO_KEY" flag:"crypto-key,default=" usage:"path to the RSA public key in PEM format"`
 }
 
 // ParseAgentConfig читает os.Args и окружение, проверяет положительность интервалов

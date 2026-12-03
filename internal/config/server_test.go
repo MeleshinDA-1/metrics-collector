@@ -1,6 +1,9 @@
 package config
 
-import "testing"
+import (
+	"testing"
+	"time"
+)
 
 func TestParseServerConfig(t *testing.T) {
 	t.Setenv("DATABASE_DSN", "")
@@ -18,7 +21,7 @@ func TestParseServerConfig(t *testing.T) {
 			name: "defaults",
 			wantConfig: ServerConfig{
 				Address:         "localhost:8080",
-				StoreInterval:   300,
+				StoreInterval:   300 * time.Second,
 				FileStoragePath: "metricsDataDefault",
 				Restore:         true,
 			},
@@ -99,7 +102,7 @@ func TestParseServerConfigEnvironmentOverridesFlags(t *testing.T) {
 
 	want := ServerConfig{
 		Address:                  "localhost:8888",
-		StoreInterval:            15,
+		StoreInterval:            15 * time.Second,
 		FileStoragePath:          "metrics.json",
 		Restore:                  false,
 		PostgresConnectionString: "postgres://environment-dsn",

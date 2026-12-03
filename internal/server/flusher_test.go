@@ -36,7 +36,7 @@ func TestFlusherContinuesAfterFlushError(t *testing.T) {
 	errCh := make(chan error, 1)
 
 	go func() {
-		errCh <- flusher.Start(ctx, config.ServerConfig{StoreInterval: 1})
+		errCh <- flusher.Start(ctx, config.ServerConfig{StoreInterval: time.Second})
 	}()
 
 	select {
