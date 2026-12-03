@@ -76,7 +76,13 @@ func TestPostRebuildsBodyOnEveryAttempt(t *testing.T) {
 		mutex.Unlock()
 
 		if attempt == 1 {
-			panic(http.ErrAbortHandler)
+			connection, _, err := http.NewResponseController(response).Hijack()
+			if err != nil {
+				t.Errorf("take over connection: %v", err)
+				return
+			}
+			connection.Close()
+			return
 		}
 
 		response.WriteHeader(http.StatusOK)

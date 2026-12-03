@@ -1,6 +1,7 @@
 package metrics
 
 import (
+	"errors"
 	"net/http"
 
 	"github.com/MeleshinDA-1/metrics-collector/internal/repository"
@@ -17,15 +18,15 @@ type PersistingMetricsHandler struct {
 func NewPersistingMetricsHandler(
 	metricsHandler *MetricsHandler,
 	metricsRepository repository.MetricsRepository,
-) *PersistingMetricsHandler {
-	if metricsRepository == nil {
-		panic("metrics repository is required")
+) (*PersistingMetricsHandler, error) {
+	if metricsHandler == nil || metricsRepository == nil {
+		return nil, errors.New("metrics handler and repository are required")
 	}
 
 	return &PersistingMetricsHandler{
 		MetricsHandler:    metricsHandler,
 		metricsRepository: metricsRepository,
-	}
+	}, nil
 }
 
 func (handler *PersistingMetricsHandler) UpdateMetrics(res http.ResponseWriter, req *http.Request) {

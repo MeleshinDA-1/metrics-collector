@@ -1,7 +1,9 @@
 package main
 
 import (
+	"cmp"
 	"context"
+	"fmt"
 	"log"
 	"os/signal"
 	"syscall"
@@ -10,7 +12,16 @@ import (
 	"github.com/MeleshinDA-1/metrics-collector/internal/server"
 )
 
+var (
+	buildVersion string
+	buildDate    string
+	buildCommit  string
+)
+
 func main() {
+	fmt.Printf("Build version: %s\nBuild date: %s\nBuild commit: %s\n",
+		cmp.Or(buildVersion, "N/A"), cmp.Or(buildDate, "N/A"), cmp.Or(buildCommit, "N/A"))
+
 	serverConfig, err := config.ParseServerConfig()
 	if err != nil {
 		log.Fatal(err)
