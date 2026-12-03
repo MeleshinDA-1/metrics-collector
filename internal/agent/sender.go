@@ -2,12 +2,15 @@ package agent
 
 import (
 	"context"
+	"crypto/rsa"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"sync"
 	"time"
 
 	"github.com/MeleshinDA-1/metrics-collector/internal/hash"
+	"github.com/MeleshinDA-1/metrics-collector/internal/metriccrypto"
 	"github.com/MeleshinDA-1/metrics-collector/internal/model"
 	"github.com/MeleshinDA-1/metrics-collector/internal/retry"
 )
@@ -18,6 +21,7 @@ type metricsSender struct {
 	reportInterval time.Duration
 	rateLimit      int
 	signingKey     string
+	publicKey      *rsa.PublicKey
 	retryPolicy    retry.Policy
 }
 
@@ -156,6 +160,12 @@ func (sender *metricsSender) sendBatch(ctx context.Context, metrics []model.Metr
 	var signature string
 	if sender.signingKey != "" {
 		signature = hash.Sign(payload, sender.signingKey)
+	}
+	if sender.publicKey != nil {
+		body, err = metriccrypto.Encrypt(sender.publicKey, body)
+		if err != nil {
+			return fmt.Errorf("encrypt metrics: %w", err)
+		}
 	}
 
 	return sender.post(ctx, sender.updatesURL, body, signature)

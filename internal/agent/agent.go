@@ -3,11 +3,13 @@ package agent
 
 import (
 	"context"
+	"fmt"
 	"os/signal"
 	"sync"
 	"syscall"
 
 	"github.com/MeleshinDA-1/metrics-collector/internal/config"
+	"github.com/MeleshinDA-1/metrics-collector/internal/metriccrypto"
 	"github.com/MeleshinDA-1/metrics-collector/internal/retry"
 	"golang.org/x/sync/errgroup"
 )
@@ -19,17 +21,24 @@ func Run(agentConfig config.AgentConfig) error {
 
 	store := newMetricsStore()
 
-	collected := fanIn(
-		runRuntimeCollector(ctx, agentConfig.PollInterval),
-		runSystemCollector(ctx, agentConfig.PollInterval),
-	)
-
 	sender := newMetricsSender(
 		agentConfig.ServerAddress,
 		agentConfig.ReportInterval,
 		agentConfig.RateLimit,
 		agentConfig.Key,
 		retry.DefaultPolicy(),
+	)
+	if agentConfig.CryptoKey != "" {
+		public, err := metriccrypto.ReadPublicKey(agentConfig.CryptoKey)
+		if err != nil {
+			return fmt.Errorf("load metrics public key: %w", err)
+		}
+		sender.publicKey = public
+	}
+
+	collected := fanIn(
+		runRuntimeCollector(ctx, agentConfig.PollInterval),
+		runSystemCollector(ctx, agentConfig.PollInterval),
 	)
 
 	group, groupCtx := errgroup.WithContext(ctx)

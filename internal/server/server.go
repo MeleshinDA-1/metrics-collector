@@ -3,6 +3,7 @@ package server
 
 import (
 	"context"
+	"crypto/rsa"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -15,6 +16,8 @@ import (
 	"github.com/MeleshinDA-1/metrics-collector/internal/handler"
 	"github.com/MeleshinDA-1/metrics-collector/internal/handler/health"
 	"github.com/MeleshinDA-1/metrics-collector/internal/handler/metrics"
+	"github.com/MeleshinDA-1/metrics-collector/internal/handler/middleware"
+	"github.com/MeleshinDA-1/metrics-collector/internal/metriccrypto"
 	"github.com/MeleshinDA-1/metrics-collector/internal/repository"
 	"github.com/MeleshinDA-1/metrics-collector/internal/retry"
 	"github.com/golang-migrate/migrate/v4"
@@ -30,6 +33,14 @@ const shutdownTimeout = 5 * time.Second
 // Штатная остановка ждёт завершения запросов до пяти секунд, затем сохраняет снимок,
 // если файловое хранение включено.
 func Run(ctx context.Context, serverConfig config.ServerConfig) error {
+	var private *rsa.PrivateKey
+	if serverConfig.CryptoKey != "" {
+		var err error
+		private, err = metriccrypto.ReadPrivateKey(serverConfig.CryptoKey)
+		if err != nil {
+			return fmt.Errorf("load metrics private key: %w", err)
+		}
+	}
 	ConfigureLogger(serverConfig)
 
 	var observers []audit.Observer
@@ -124,13 +135,13 @@ func Run(ctx context.Context, serverConfig config.ServerConfig) error {
 		}
 	}
 
+	router := handler.NewRouter(metricsEndpoints, health.NewPingHandler(pinger), serverConfig.Key)
+	if private != nil {
+		router = middleware.DecryptMetrics(private, router)
+	}
 	httpServer := &http.Server{
-		Addr: serverConfig.Address,
-		Handler: handler.NewRouter(
-			metricsEndpoints,
-			health.NewPingHandler(pinger),
-			serverConfig.Key,
-		),
+		Addr:    serverConfig.Address,
+		Handler: router,
 	}
 
 	group, groupCtx := errgroup.WithContext(ctx)

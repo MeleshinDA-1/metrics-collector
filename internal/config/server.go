@@ -17,6 +17,7 @@ type ServerConfig struct {
 	Key       string `env:"KEY" flag:"k,default=" usage:"key used to verify request signatures"`
 	AuditFile string `env:"AUDIT_FILE" flag:"audit-file,default=" usage:"audit JSONL file path (empty disables file audit)"`
 	AuditURL  string `env:"AUDIT_URL" flag:"audit-url,default=" usage:"audit receiver URL (empty disables HTTP audit)"`
+	CryptoKey string `env:"CRYPTO_KEY" flag:"crypto-key,default=" usage:"path to the RSA private key in PEM format"`
 }
 
 func ParseServerConfig() (ServerConfig, error) {

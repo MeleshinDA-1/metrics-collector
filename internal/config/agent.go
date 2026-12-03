@@ -15,6 +15,7 @@ type AgentConfig struct {
 	// Key задаёт ключ HMAC запросов; пустой ключ отключает подпись.
 	Key       string `env:"KEY" flag:"k,default=" usage:"key used to sign outgoing requests"`
 	RateLimit int    `env:"RATE_LIMIT" flag:"l,default=1" usage:"maximum number of simultaneous requests to the server"`
+	CryptoKey string `env:"CRYPTO_KEY" flag:"crypto-key,default=" usage:"path to the RSA public key in PEM format"`
 }
 
 // ParseAgentConfig читает os.Args и окружение, проверяет положительность интервалов
