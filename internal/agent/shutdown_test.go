@@ -11,6 +11,62 @@ import (
 	"github.com/MeleshinDA-1/metrics-collector/internal/retry"
 )
 
+func TestShutdownSendsCollectedMetricsWithoutWaitingForHungCollector(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	ready := make(chan metricsSnapshot, 1)
+	ready <- metricsSnapshot{counters: map[string]int64{"PollCount": 3}}
+	close(ready)
+
+	started := make(chan struct{})
+	release := make(chan struct{})
+	defer close(release)
+	stalled := runCollector(ctx, time.Hour, 100*time.Millisecond, func(context.Context) (metricsSnapshot, error) {
+		close(started)
+		<-release
+		return metricsSnapshot{}, nil
+	})
+
+	reports := make(chan int64, 1)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		batch, err := decodeGzipMetricsBatch(r.Body)
+		if err != nil || len(batch) != 1 || batch[0].ID != "PollCount" || batch[0].Delta == nil {
+			t.Errorf("invalid final batch: %v, %v", batch, err)
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		reports <- *batch[0].Delta
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer server.Close()
+
+	sender := newMetricsSender(server.URL, time.Hour, 1, "", retry.NewPolicy())
+	done := make(chan error, 1)
+	go func() { done <- sendCollectedMetrics(ctx, sender, fanIn(ready, stalled)) }()
+	select {
+	case <-started:
+	case <-time.After(2 * time.Second):
+		t.Fatal("collector did not start")
+	}
+	cancel()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("hung collector blocked the final report")
+	}
+	select {
+	case delta := <-reports:
+		if delta != 3 {
+			t.Fatalf("final delta = %d, want 3", delta)
+		}
+	default:
+		t.Fatal("no final report")
+	}
+}
+
 func TestShutdownCompletesSendingAndFlushesPendingCounters(t *testing.T) {
 	reports := make(chan int64, 4)
 	requestCanceled := make(chan struct{}, 1)

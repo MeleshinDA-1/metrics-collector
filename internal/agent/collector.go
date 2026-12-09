@@ -10,13 +10,16 @@ import (
 
 type metricsCollector func(context.Context) (metricsSnapshot, error)
 
+const collectionTimeout = 5 * time.Second
+
 func runRuntimeCollector(ctx context.Context, pollInterval time.Duration) <-chan metricsSnapshot {
-	return runCollector(ctx, pollInterval, collectRuntimeMetrics)
+	return runCollector(ctx, pollInterval, collectionTimeout, collectRuntimeMetrics)
 }
 
 func runCollector(
 	ctx context.Context,
 	pollInterval time.Duration,
+	timeout time.Duration,
 	collect metricsCollector,
 ) <-chan metricsSnapshot {
 	collected := make(chan metricsSnapshot)
@@ -27,14 +30,34 @@ func runCollector(
 		ticker := time.NewTicker(pollInterval)
 		defer ticker.Stop()
 
-		collectCtx := context.WithoutCancel(ctx)
 		for ctx.Err() == nil {
-			snapshot, err := collect(collectCtx)
-			if err != nil {
-				slog.Error("unable to collect metrics", "error", err)
-			} else {
-				// Получатель читает канал до закрытия, в том числе при остановке.
-				collected <- snapshot
+			collectCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), timeout)
+			type result struct {
+				snapshot metricsSnapshot
+				err      error
+			}
+			finished := make(chan result, 1)
+			go func() {
+				snapshot, err := collect(collectCtx)
+				finished <- result{snapshot: snapshot, err: err}
+			}()
+			select {
+			case outcome := <-finished:
+				cancel()
+				if outcome.err != nil {
+					slog.Error("unable to collect metrics", "error", outcome.err)
+				} else {
+					collected <- outcome.snapshot
+				}
+			case <-collectCtx.Done():
+				cancel()
+				slog.Error("unable to collect metrics", "error", collectCtx.Err())
+				// Пока сборщик занят, второй вызов не запускается.
+				select {
+				case <-finished:
+				case <-ctx.Done():
+					return
+				}
 			}
 
 			select {

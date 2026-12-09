@@ -26,11 +26,15 @@ import (
 	"golang.org/x/sync/errgroup"
 )
 
-const shutdownTimeout = 5 * time.Second
+const (
+	requestReadTimeout  = 5 * time.Second
+	requestDrainTimeout = 10 * time.Second
+	shutdownTimeout     = 5 * time.Second
+)
 
 // Run инициализирует хранилище и аудит, обслуживает HTTP до отмены ctx или ошибки.
 // DSN PostgreSQL приоритетнее файлового хранения и требует миграций в ./migrations.
-// Штатная остановка ждёт завершения запросов, затем сохраняет снимок,
+// Штатная остановка ждёт запросы в пределах срока, затем сохраняет снимок,
 // если файловое хранение включено.
 func Run(ctx context.Context, serverConfig config.ServerConfig) error {
 	var private *rsa.PrivateKey
@@ -136,8 +140,9 @@ func Run(ctx context.Context, serverConfig config.ServerConfig) error {
 		router = middleware.DecryptMetrics(private, router)
 	}
 	httpServer := &http.Server{
-		Addr:    serverConfig.Address,
-		Handler: router,
+		Addr:        serverConfig.Address,
+		Handler:     router,
+		ReadTimeout: requestReadTimeout,
 	}
 
 	group, groupCtx := errgroup.WithContext(ctx)
@@ -157,25 +162,27 @@ func Run(ctx context.Context, serverConfig config.ServerConfig) error {
 
 	group.Go(func() error {
 		<-groupCtx.Done()
-		return httpServer.Shutdown(context.WithoutCancel(ctx))
+		drainCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), requestDrainTimeout)
+		defer cancel()
+		if err := httpServer.Shutdown(drainCtx); err != nil {
+			return errors.Join(fmt.Errorf("drain HTTP requests: %w", err), httpServer.Close())
+		}
+		return nil
 	})
 
-	if err := group.Wait(); err != nil {
-		return err
+	runErr := group.Wait()
+	if saveMetrics == nil || (runErr != nil && ctx.Err() == nil) {
+		return runErr
 	}
 
-	if saveMetrics == nil {
-		return nil
-	}
-
-	saveCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
+	saveCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownTimeout)
 	defer cancel()
 
 	if err := saveMetrics(saveCtx); err != nil {
-		return fmt.Errorf("save metrics on shutdown: %w", err)
+		return errors.Join(runErr, fmt.Errorf("save metrics on shutdown: %w", err))
 	}
 
-	return nil
+	return runErr
 }
 
 func runMigrations(connectionString string) error {

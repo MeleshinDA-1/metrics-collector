@@ -161,17 +161,19 @@ func (sender *metricsSender) sendBatch(ctx context.Context, metrics []model.Metr
 	if err != nil {
 		return err
 	}
+	prepared := reportBody{data: body, encoding: gzipEncoding}
 
 	var signature string
 	if sender.signingKey != "" {
 		signature = hash.Sign(payload, sender.signingKey)
 	}
 	if sender.publicKey != nil {
-		body, err = metriccrypto.Encrypt(sender.publicKey, body)
+		encrypted, err := metriccrypto.Encrypt(sender.publicKey, prepared.data)
 		if err != nil {
 			return fmt.Errorf("encrypt metrics: %w", err)
 		}
+		prepared = reportBody{data: encrypted, encoding: metriccrypto.ContentEncoding}
 	}
 
-	return sender.post(ctx, sender.updatesURL, body, signature)
+	return sender.post(ctx, sender.updatesURL, prepared, signature)
 }

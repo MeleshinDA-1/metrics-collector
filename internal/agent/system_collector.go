@@ -11,7 +11,7 @@ import (
 )
 
 func runSystemCollector(ctx context.Context, pollInterval time.Duration) <-chan metricsSnapshot {
-	return runCollector(ctx, pollInterval, collectSystemMetrics)
+	return runCollector(ctx, pollInterval, collectionTimeout, collectSystemMetrics)
 }
 
 func collectSystemMetrics(ctx context.Context) (metricsSnapshot, error) {

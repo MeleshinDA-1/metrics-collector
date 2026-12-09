@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/MeleshinDA-1/metrics-collector/internal/hash"
-	"github.com/MeleshinDA-1/metrics-collector/internal/metriccrypto"
 )
 
 const (
@@ -21,6 +20,11 @@ const (
 
 type transportError struct {
 	Err error
+}
+
+type reportBody struct {
+	data     []byte
+	encoding string
 }
 
 func (e *transportError) Error() string {
@@ -36,24 +40,20 @@ func isRetriableSendError(err error) bool {
 	return errors.As(err, &transportErr)
 }
 
-func (sender *metricsSender) post(ctx context.Context, url string, body []byte, signature string) error {
+func (sender *metricsSender) post(ctx context.Context, url string, body reportBody, signature string) error {
 	return sender.retryPolicy.Do(ctx, func(ctx context.Context) error {
 		return sender.doPost(ctx, url, body, signature)
 	}, isRetriableSendError)
 }
 
-func (sender *metricsSender) doPost(ctx context.Context, url string, body []byte, signature string) error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
+func (sender *metricsSender) doPost(ctx context.Context, url string, body reportBody, signature string) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body.data))
 	if err != nil {
 		return err
 	}
 
 	req.Header.Set("Content-Type", jsonMediaType)
-	encoding := gzipEncoding
-	if sender.publicKey != nil {
-		encoding = metriccrypto.ContentEncoding
-	}
-	req.Header.Set("Content-Encoding", encoding)
+	req.Header.Set("Content-Encoding", body.encoding)
 	if signature != "" {
 		req.Header.Set(hash.Header, signature)
 	}

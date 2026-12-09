@@ -76,7 +76,7 @@ func TestCollectRuntimeMetrics(t *testing.T) {
 func TestRunCollectorEmitsFirstSnapshotWithoutWaiting(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 
-	collected := runCollector(ctx, time.Hour, func(context.Context) (metricsSnapshot, error) {
+	collected := runCollector(ctx, time.Hour, collectionTimeout, func(context.Context) (metricsSnapshot, error) {
 		return metricsSnapshot{gauges: map[string]float64{"Alloc": 42}}, nil
 	})
 	defer func() {
@@ -100,7 +100,7 @@ func TestRunCollectorPollsRepeatedlyAndStopsWithContext(t *testing.T) {
 	defer cancel()
 
 	var polls int
-	collected := runCollector(ctx, time.Millisecond, func(context.Context) (metricsSnapshot, error) {
+	collected := runCollector(ctx, time.Millisecond, collectionTimeout, func(context.Context) (metricsSnapshot, error) {
 		polls++
 		return metricsSnapshot{gauges: map[string]float64{"Poll": float64(polls)}}, nil
 	})
@@ -135,7 +135,7 @@ func TestRunCollectorKeepsPollingAfterAnError(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 
 	var polls int
-	collected := runCollector(ctx, time.Millisecond, func(context.Context) (metricsSnapshot, error) {
+	collected := runCollector(ctx, time.Millisecond, collectionTimeout, func(context.Context) (metricsSnapshot, error) {
 		polls++
 		if polls == 1 {
 			return metricsSnapshot{}, errCollectFailed

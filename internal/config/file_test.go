@@ -82,4 +82,14 @@ func TestParseAgentJSONConfig(t *testing.T) {
 	if _, err := ParseConfig[AgentConfig](nil); err == nil {
 		t.Fatal("invalid duration from JSON accepted")
 	}
+
+	t.Setenv("POLL_INTERVAL", "1s")
+	t.Setenv("RATE_LIMIT", "08")
+	for _, args := range [][]string{nil, {"-p", "invalid"}} {
+		cfg, err := ParseConfig[AgentConfig](args)
+		if err != nil || cfg.PollInterval != time.Second || cfg.RateLimit != 8 {
+			t.Fatalf("args %v: poll_interval = %v, rate_limit = %d, error = %v, want 1s and 8 from environment",
+				args, cfg.PollInterval, cfg.RateLimit, err)
+		}
+	}
 }

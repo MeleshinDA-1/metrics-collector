@@ -43,9 +43,9 @@ func TestParseConfigReturnsInvalidDefaultDurationError(t *testing.T) {
 		Interval time.Duration `flag:"i,default=invalid" usage:"invalid interval"`
 	}
 
-	_, err := parseConfigFromFlags[invalidConfig](nil)
+	_, err := ParseConfig[invalidConfig](nil)
 	if err == nil {
-		t.Fatal("parseConfigFromFlags error = nil, want non-nil")
+		t.Fatal("ParseConfig error = nil, want non-nil")
 	}
 }
 
@@ -68,7 +68,7 @@ func TestConfigFieldsHaveEnvTags(t *testing.T) {
 
 func TestParseConfigReturnsUnsupportedFlagTypeError(t *testing.T) {
 	type invalidConfig struct {
-		Count float64 `env:"COUNT" flag:"c,default=1"`
+		Count float64 `env:"COUNT" flag:"count,default=1"`
 	}
 
 	_, err := ParseConfig[invalidConfig](nil)

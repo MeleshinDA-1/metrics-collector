@@ -3,42 +3,27 @@ package config
 import (
 	"encoding/json"
 	"errors"
-	"flag"
-	"fmt"
 	"os"
 	"reflect"
-	"strings"
 	"time"
 )
 
-func loadConfigFile[T any](path string, flags *flag.FlagSet, cfg *T) error {
+func loadConfigFile(path string) (map[string]json.RawMessage, error) {
+	if path == "" {
+		return nil, nil
+	}
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	var values map[string]json.RawMessage
 	if err := json.Unmarshal(data, &values); err != nil {
-		return err
+		return nil, err
 	}
 	if values == nil {
-		return errors.New("expected a JSON object")
+		return nil, errors.New("expected a JSON object")
 	}
-
-	specified := make(map[string]bool)
-	flags.Visit(func(f *flag.Flag) { specified[f.Name] = true })
-	value := reflect.ValueOf(cfg).Elem()
-	for _, field := range reflect.VisibleFields(value.Type()) {
-		key := field.Tag.Get("json")
-		raw, ok := values[key]
-		flagName, _, _ := strings.Cut(field.Tag.Get("flag"), ",")
-		if key == "" || !ok || specified[flagName] || string(raw) == "null" {
-			continue
-		}
-		if err := setFileValue(value.FieldByIndex(field.Index), raw); err != nil {
-			return fmt.Errorf("field %q: %w", key, err)
-		}
-	}
-	return nil
+	return values, nil
 }
 
 func setFileValue(field reflect.Value, raw json.RawMessage) error {
