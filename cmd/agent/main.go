@@ -2,8 +2,11 @@ package main
 
 import (
 	"cmp"
+	"context"
 	"fmt"
 	"log"
+	"os/signal"
+	"syscall"
 
 	"github.com/MeleshinDA-1/metrics-collector/internal/agent"
 	"github.com/MeleshinDA-1/metrics-collector/internal/config"
@@ -24,7 +27,10 @@ func main() {
 		log.Fatal(err)
 	}
 
-	if err := agent.Run(agentConfig); err != nil {
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM, syscall.SIGQUIT)
+	defer stop()
+
+	if err := agent.Run(ctx, agentConfig); err != nil {
 		log.Fatal(err)
 	}
 }

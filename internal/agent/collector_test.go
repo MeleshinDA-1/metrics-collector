@@ -75,11 +75,15 @@ func TestCollectRuntimeMetrics(t *testing.T) {
 
 func TestRunCollectorEmitsFirstSnapshotWithoutWaiting(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
 
-	collected := runCollector(ctx, time.Hour, func(context.Context) (metricsSnapshot, error) {
+	collected := runCollector(ctx, time.Hour, collectionTimeout, func(context.Context) (metricsSnapshot, error) {
 		return metricsSnapshot{gauges: map[string]float64{"Alloc": 42}}, nil
 	})
+	defer func() {
+		cancel()
+		for range collected {
+		}
+	}()
 
 	select {
 	case snapshot := <-collected:
@@ -96,7 +100,7 @@ func TestRunCollectorPollsRepeatedlyAndStopsWithContext(t *testing.T) {
 	defer cancel()
 
 	var polls int
-	collected := runCollector(ctx, time.Millisecond, func(context.Context) (metricsSnapshot, error) {
+	collected := runCollector(ctx, time.Millisecond, collectionTimeout, func(context.Context) (metricsSnapshot, error) {
 		polls++
 		return metricsSnapshot{gauges: map[string]float64{"Poll": float64(polls)}}, nil
 	})
@@ -129,10 +133,9 @@ func TestRunCollectorPollsRepeatedlyAndStopsWithContext(t *testing.T) {
 
 func TestRunCollectorKeepsPollingAfterAnError(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
 
 	var polls int
-	collected := runCollector(ctx, time.Millisecond, func(context.Context) (metricsSnapshot, error) {
+	collected := runCollector(ctx, time.Millisecond, collectionTimeout, func(context.Context) (metricsSnapshot, error) {
 		polls++
 		if polls == 1 {
 			return metricsSnapshot{}, errCollectFailed
@@ -140,6 +143,11 @@ func TestRunCollectorKeepsPollingAfterAnError(t *testing.T) {
 
 		return metricsSnapshot{gauges: map[string]float64{"Poll": float64(polls)}}, nil
 	})
+	defer func() {
+		cancel()
+		for range collected {
+		}
+	}()
 
 	select {
 	case snapshot := <-collected:

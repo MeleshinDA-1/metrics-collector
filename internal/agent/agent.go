@@ -3,27 +3,19 @@ package agent
 
 import (
 	"context"
-	"os/signal"
+	"fmt"
 	"sync"
-	"syscall"
+	"time"
 
 	"github.com/MeleshinDA-1/metrics-collector/internal/config"
+	"github.com/MeleshinDA-1/metrics-collector/internal/metriccrypto"
 	"github.com/MeleshinDA-1/metrics-collector/internal/retry"
-	"golang.org/x/sync/errgroup"
 )
 
-// Run запускает сборщики и отправитель, ожидает остановки по SIGINT или SIGTERM.
-func Run(agentConfig config.AgentConfig) error {
-	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
-	defer stop()
+const shutdownTimeout = 25 * time.Second
 
-	store := newMetricsStore()
-
-	collected := fanIn(
-		runRuntimeCollector(ctx, agentConfig.PollInterval),
-		runSystemCollector(ctx, agentConfig.PollInterval),
-	)
-
+// Run собирает и отправляет метрики, при отмене ctx досылает накопленные данные.
+func Run(ctx context.Context, agentConfig config.AgentConfig) error {
 	sender := newMetricsSender(
 		agentConfig.ServerAddress,
 		agentConfig.ReportInterval,
@@ -31,22 +23,39 @@ func Run(agentConfig config.AgentConfig) error {
 		agentConfig.Key,
 		retry.DefaultPolicy(),
 	)
+	if agentConfig.CryptoKey != "" {
+		public, err := metriccrypto.ReadPublicKey(agentConfig.CryptoKey)
+		if err != nil {
+			return fmt.Errorf("load metrics public key: %w", err)
+		}
+		sender.publicKey = public
+	}
 
-	group, groupCtx := errgroup.WithContext(ctx)
+	collected := fanIn(
+		runRuntimeCollector(ctx, agentConfig.PollInterval),
+		runSystemCollector(ctx, agentConfig.PollInterval),
+	)
 
-	group.Go(func() error {
+	return sendCollectedMetrics(ctx, sender, collected)
+}
+
+func sendCollectedMetrics(ctx context.Context, sender *metricsSender, collected <-chan metricsSnapshot) error {
+	store := newMetricsStore()
+	collectedDone := make(chan struct{})
+	go func() {
+		defer close(collectedDone)
 		storeCollectedMetrics(store, collected)
+	}()
 
-		return nil
-	})
+	sender.run(ctx, store)
+	<-collectedDone
 
-	group.Go(func() error {
-		sender.run(groupCtx, store)
-
-		return nil
-	})
-
-	return group.Wait()
+	shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownTimeout)
+	defer cancel()
+	if err := sender.report(shutdownCtx, store); err != nil {
+		return fmt.Errorf("send remaining metrics on shutdown: %w", err)
+	}
+	return nil
 }
 
 func storeCollectedMetrics(store *metricsStore, collected <-chan metricsSnapshot) {

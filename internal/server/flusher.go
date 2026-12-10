@@ -26,7 +26,7 @@ func NewFlusher(
 	}
 }
 
-// Start сохраняет снимок каждые StoreInterval секунд до отмены ctx.
+// Start сохраняет снимок с интервалом StoreInterval до отмены ctx.
 // Ошибки журналируются, запись продолжается. При интервале <= 0 возвращается сразу.
 func (f *Flusher) Start(
 	ctx context.Context,
@@ -39,7 +39,7 @@ func (f *Flusher) Start(
 		return errors.New("metrics repository is required")
 	}
 
-	ticker := time.NewTicker(time.Duration(serverConfig.StoreInterval) * time.Second)
+	ticker := time.NewTicker(serverConfig.StoreInterval)
 	defer ticker.Stop()
 
 	for {

@@ -2,12 +2,15 @@ package agent
 
 import (
 	"context"
+	"crypto/rsa"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"sync"
 	"time"
 
 	"github.com/MeleshinDA-1/metrics-collector/internal/hash"
+	"github.com/MeleshinDA-1/metrics-collector/internal/metriccrypto"
 	"github.com/MeleshinDA-1/metrics-collector/internal/model"
 	"github.com/MeleshinDA-1/metrics-collector/internal/retry"
 )
@@ -18,6 +21,7 @@ type metricsSender struct {
 	reportInterval time.Duration
 	rateLimit      int
 	signingKey     string
+	publicKey      *rsa.PublicKey
 	retryPolicy    retry.Policy
 }
 
@@ -46,6 +50,8 @@ func newMetricsSender(
 
 func (sender *metricsSender) run(ctx context.Context, store *metricsStore) {
 	reports := make(chan struct{}, sender.rateLimit)
+	sendCtx, cancelSend := context.WithCancel(context.WithoutCancel(ctx))
+	defer cancelSend()
 
 	var workers sync.WaitGroup
 	for worker := 1; worker <= sender.rateLimit; worker++ {
@@ -53,16 +59,19 @@ func (sender *metricsSender) run(ctx context.Context, store *metricsStore) {
 		go func() {
 			defer workers.Done()
 
-			sender.runWorker(ctx, worker, reports, store)
+			sender.runWorker(ctx, sendCtx, worker, reports, store)
 		}()
 	}
 
 	sender.scheduleReports(ctx, reports)
+	timeout := time.AfterFunc(shutdownTimeout, cancelSend)
+	defer timeout.Stop()
 	workers.Wait()
 }
 
 func (sender *metricsSender) runWorker(
 	ctx context.Context,
+	sendCtx context.Context,
 	worker int,
 	reports <-chan struct{},
 	store *metricsStore,
@@ -72,11 +81,11 @@ func (sender *metricsSender) runWorker(
 		case <-ctx.Done():
 			return
 		case _, ok := <-reports:
-			if !ok {
+			if !ok || ctx.Err() != nil {
 				return
 			}
 
-			if err := sender.report(ctx, store); err != nil {
+			if err := sender.report(sendCtx, store); err != nil {
 				slog.Error("failed to report metrics", "worker", worker, "error", err)
 			}
 		}
@@ -152,11 +161,19 @@ func (sender *metricsSender) sendBatch(ctx context.Context, metrics []model.Metr
 	if err != nil {
 		return err
 	}
+	prepared := reportBody{data: body, encoding: gzipEncoding}
 
 	var signature string
 	if sender.signingKey != "" {
 		signature = hash.Sign(payload, sender.signingKey)
 	}
+	if sender.publicKey != nil {
+		encrypted, err := metriccrypto.Encrypt(sender.publicKey, prepared.data)
+		if err != nil {
+			return fmt.Errorf("encrypt metrics: %w", err)
+		}
+		prepared = reportBody{data: encrypted, encoding: metriccrypto.ContentEncoding}
+	}
 
-	return sender.post(ctx, sender.updatesURL, body, signature)
+	return sender.post(ctx, sender.updatesURL, prepared, signature)
 }
