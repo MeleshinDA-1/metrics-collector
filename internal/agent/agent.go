@@ -1,15 +1,19 @@
-// Пакет agent собирает метрики Go и системы и отправляет пакетами по HTTP.
+// Пакет agent собирает метрики Go и системы и отправляет их пакетами.
 package agent
 
 import (
 	"context"
 	"fmt"
+	"net"
 	"sync"
 	"time"
 
 	"github.com/MeleshinDA-1/metrics-collector/internal/config"
 	"github.com/MeleshinDA-1/metrics-collector/internal/metriccrypto"
+	metricspb "github.com/MeleshinDA-1/metrics-collector/internal/proto"
 	"github.com/MeleshinDA-1/metrics-collector/internal/retry"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials/insecure"
 )
 
 const shutdownTimeout = 25 * time.Second
@@ -23,7 +27,18 @@ func Run(ctx context.Context, agentConfig config.AgentConfig) error {
 		agentConfig.Key,
 		retry.DefaultPolicy(),
 	)
-	if agentConfig.CryptoKey != "" {
+	if agentConfig.GRPCAddress != "" {
+		if _, _, err := net.SplitHostPort(agentConfig.GRPCAddress); err != nil {
+			return fmt.Errorf("parse gRPC server address: %w", err)
+		}
+		connection, err := grpc.NewClient(agentConfig.GRPCAddress, grpc.WithTransportCredentials(insecure.NewCredentials()))
+		if err != nil {
+			return fmt.Errorf("initialize gRPC client: %w", err)
+		}
+		defer connection.Close()
+		sender.grpcClient = metricspb.NewMetricsClient(connection)
+		sender.grpcAddress = agentConfig.GRPCAddress
+	} else if agentConfig.CryptoKey != "" {
 		public, err := metriccrypto.ReadPublicKey(agentConfig.CryptoKey)
 		if err != nil {
 			return fmt.Errorf("load metrics public key: %w", err)

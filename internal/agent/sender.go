@@ -12,6 +12,7 @@ import (
 	"github.com/MeleshinDA-1/metrics-collector/internal/hash"
 	"github.com/MeleshinDA-1/metrics-collector/internal/metriccrypto"
 	"github.com/MeleshinDA-1/metrics-collector/internal/model"
+	metricspb "github.com/MeleshinDA-1/metrics-collector/internal/proto"
 	"github.com/MeleshinDA-1/metrics-collector/internal/retry"
 )
 
@@ -23,6 +24,8 @@ type metricsSender struct {
 	signingKey     string
 	publicKey      *rsa.PublicKey
 	retryPolicy    retry.Policy
+	grpcClient     metricspb.MetricsClient
+	grpcAddress    string
 }
 
 func newMetricsSender(
@@ -152,6 +155,10 @@ func buildBatch(snapshot metricsSnapshot) []model.Metrics {
 }
 
 func (sender *metricsSender) sendBatch(ctx context.Context, metrics []model.Metrics) error {
+	if sender.grpcClient != nil {
+		return sender.sendGRPCBatch(ctx, metrics)
+	}
+
 	payload, err := buildRequestBody(encodeJSON(metrics))
 	if err != nil {
 		return err

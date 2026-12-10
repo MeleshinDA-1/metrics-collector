@@ -51,10 +51,10 @@ func (handler *MetricsHandler) Close(ctx context.Context) error {
 	return handler.audit.Close(ctx)
 }
 
-func (handler *MetricsHandler) auditMetrics(req *http.Request, names ...string) {
-	ip, _, err := net.SplitHostPort(req.RemoteAddr)
+func (handler *MetricsHandler) auditMetrics(remoteAddr string, names ...string) {
+	ip, _, err := net.SplitHostPort(remoteAddr)
 	if err != nil {
-		ip = req.RemoteAddr
+		ip = remoteAddr
 	}
 	event := audit.Event{Timestamp: time.Now().Unix(), Metrics: names, IPAddress: ip}
 	if err := handler.audit.Publish(event); err != nil {
@@ -62,12 +62,12 @@ func (handler *MetricsHandler) auditMetrics(req *http.Request, names ...string) 
 	}
 }
 
-func (handler *MetricsHandler) auditBatch(req *http.Request, metrics []model.Metrics) {
+func (handler *MetricsHandler) auditBatch(remoteAddr string, metrics []model.Metrics) {
 	names := make([]string, len(metrics))
 	for i, metric := range metrics {
 		names[i] = metric.ID
 	}
-	handler.auditMetrics(req, names...)
+	handler.auditMetrics(remoteAddr, names...)
 }
 
 func pathValue(req *http.Request, name string) string {

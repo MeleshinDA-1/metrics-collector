@@ -1,4 +1,4 @@
-// Пакет server управляет HTTP-сервером, хранилищем и аудитом.
+// Пакет server управляет серверами метрик, хранилищем и аудитом.
 package server
 
 import (
@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"time"
 
@@ -32,11 +33,20 @@ const (
 	shutdownTimeout     = 5 * time.Second
 )
 
-// Run инициализирует хранилище и аудит, обслуживает HTTP до отмены ctx или ошибки.
+// Run инициализирует хранилище и аудит, обслуживает HTTP и gRPC до отмены ctx или ошибки.
 // DSN PostgreSQL приоритетнее файлового хранения и требует миграций в ./migrations.
 // Штатная остановка ждёт запросы в пределах срока, затем сохраняет снимок,
 // если файловое хранение включено.
 func Run(ctx context.Context, serverConfig config.ServerConfig) error {
+	var trustedSubnet netip.Prefix
+	if serverConfig.TrustedSubnet != "" {
+		var err error
+		trustedSubnet, err = netip.ParsePrefix(serverConfig.TrustedSubnet)
+		if err != nil {
+			return fmt.Errorf("parse trusted subnet: %w", err)
+		}
+	}
+
 	var private *rsa.PrivateKey
 	if serverConfig.CryptoKey != "" {
 		var err error
@@ -139,6 +149,7 @@ func Run(ctx context.Context, serverConfig config.ServerConfig) error {
 	if private != nil {
 		router = middleware.DecryptMetrics(private, router)
 	}
+	router = middleware.RestrictMetricUpdates(router, trustedSubnet)
 	httpServer := &http.Server{
 		Addr:        serverConfig.Address,
 		Handler:     router,
@@ -146,6 +157,16 @@ func Run(ctx context.Context, serverConfig config.ServerConfig) error {
 	}
 
 	group, groupCtx := errgroup.WithContext(ctx)
+	if serverConfig.GRPCAddress != "" {
+		var flush func(context.Context) error
+		if serverConfig.StoreInterval == 0 {
+			flush = saveMetrics
+		}
+		service := metrics.NewGRPCHandler(metricsHandler, flush)
+		if err := startGRPC(group, groupCtx, serverConfig.GRPCAddress, trustedSubnet, service); err != nil {
+			return err
+		}
+	}
 	if flusher != nil {
 		group.Go(func() error {
 			return flusher.Start(groupCtx, serverConfig)
