@@ -8,7 +8,8 @@ import (
 // ServerConfig настраивает HTTP-сервер, хранение, подписи и аудит.
 // Непустой PostgresConnectionString выбирает PostgreSQL вместо файлового хранения.
 type ServerConfig struct {
-	Address string `json:"address" env:"ADDRESS" flag:"a,default=localhost:8080" usage:"HTTP server address"`
+	Address     string `json:"address" env:"ADDRESS" flag:"a,default=localhost:8080" usage:"HTTP server address"`
+	GRPCAddress string `json:"grpc_address" env:"GRPC_ADDRESS" flag:"grpc-address,default=" usage:"gRPC listen address"`
 	// Нулевой StoreInterval сохраняет каждое обновление.
 	// Отрицательное значение отключает периодическую запись, но не запись при остановке.
 	StoreInterval time.Duration `json:"store_interval" env:"STORE_INTERVAL" flag:"i,default=300s" usage:"metrics store interval"`

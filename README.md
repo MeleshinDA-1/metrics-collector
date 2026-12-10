@@ -34,6 +34,19 @@ go build -ldflags "-X main.buildVersion=1.0.0 -X main.buildDate=2026-12-02 -X ma
 CIDR через `trusted_subnet`, `TRUSTED_SUBNET` или `-t`. Агент передаёт свой IP
 в `X-Real-IP`. Пустая настройка отключает проверку.
 
+## Отправка по gRPC
+
+Запустите сервер и агент с адресом gRPC:
+
+```sh
+go run ./cmd/server -grpc-address 127.0.0.1:9090
+go run ./cmd/agent -grpc-address 127.0.0.1:9090
+```
+
+Адрес также задаётся через `GRPC_ADDRESS` или `grpc_address` в JSON. Агент
+отправляет IP в метаданных `x-real-ip`. Соединение gRPC работает без TLS.
+Подпись `KEY` и шифрование `CRYPTO_KEY` применяются к HTTP.
+
 ## Обновление шаблона
 
 Чтобы иметь возможность получать обновления автотестов и других частей шаблона, выполните команду:
