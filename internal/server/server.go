@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"time"
 
@@ -37,6 +38,15 @@ const (
 // Штатная остановка ждёт запросы в пределах срока, затем сохраняет снимок,
 // если файловое хранение включено.
 func Run(ctx context.Context, serverConfig config.ServerConfig) error {
+	var trustedSubnet netip.Prefix
+	if serverConfig.TrustedSubnet != "" {
+		var err error
+		trustedSubnet, err = netip.ParsePrefix(serverConfig.TrustedSubnet)
+		if err != nil {
+			return fmt.Errorf("parse trusted subnet: %w", err)
+		}
+	}
+
 	var private *rsa.PrivateKey
 	if serverConfig.CryptoKey != "" {
 		var err error
@@ -139,6 +149,7 @@ func Run(ctx context.Context, serverConfig config.ServerConfig) error {
 	if private != nil {
 		router = middleware.DecryptMetrics(private, router)
 	}
+	router = middleware.RestrictMetricUpdates(router, trustedSubnet)
 	httpServer := &http.Server{
 		Addr:        serverConfig.Address,
 		Handler:     router,

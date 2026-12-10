@@ -63,6 +63,9 @@ func TestPostRebuildsBodyOnEveryAttempt(t *testing.T) {
 	)
 
 	server := httptest.NewServer(http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
+		if got := request.Header.Get("X-Real-IP"); got != "127.0.0.1" {
+			t.Errorf("X-Real-IP = %q, want 127.0.0.1", got)
+		}
 		body, err := io.ReadAll(request.Body)
 		if err != nil {
 			t.Errorf("read request body: %v", err)
