@@ -5,11 +5,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"strings"
 	"time"
 
 	"github.com/MeleshinDA-1/metrics-collector/internal/hash"
+	"github.com/MeleshinDA-1/metrics-collector/internal/network"
 )
 
 const (
@@ -52,6 +54,18 @@ func (sender *metricsSender) doPost(ctx context.Context, url string, body report
 		return err
 	}
 
+	port := req.URL.Port()
+	if port == "" {
+		port = "80"
+		if req.URL.Scheme == "https" {
+			port = "443"
+		}
+	}
+	ip, err := localIP(ctx, net.JoinHostPort(req.URL.Hostname(), port))
+	if err != nil {
+		return &transportError{Err: fmt.Errorf("determine the agent IP: %w", err)}
+	}
+	req.Header.Set(network.RealIPHeader, ip)
 	req.Header.Set("Content-Type", jsonMediaType)
 	req.Header.Set("Content-Encoding", body.encoding)
 	if signature != "" {

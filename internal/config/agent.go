@@ -10,6 +10,7 @@ import (
 type AgentConfig struct {
 	// ServerAddress задаёт host:port или базовый HTTP(S) URL. Без схемы используется HTTP.
 	ServerAddress  string        `json:"address" env:"ADDRESS" flag:"a,default=localhost:8080" usage:"HTTP server address"`
+	GRPCAddress    string        `json:"grpc_address" env:"GRPC_ADDRESS" flag:"grpc-address,default=" usage:"gRPC server address"`
 	ReportInterval time.Duration `json:"report_interval" env:"REPORT_INTERVAL" flag:"r,default=10s" usage:"metrics report interval"`
 	PollInterval   time.Duration `json:"poll_interval" env:"POLL_INTERVAL" flag:"p,default=2s" usage:"metrics poll interval"`
 	// Key задаёт ключ HMAC запросов; пустой ключ отключает подпись.

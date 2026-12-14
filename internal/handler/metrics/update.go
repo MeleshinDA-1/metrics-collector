@@ -1,6 +1,7 @@
 package metrics
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -18,7 +19,7 @@ func (handler *MetricsHandler) UpdateMetrics(res http.ResponseWriter, req *http.
 		return
 	}
 
-	handler.auditMetrics(req, pathValue(req, "metricName"))
+	handler.auditMetrics(req.RemoteAddr, pathValue(req, "metricName"))
 	res.WriteHeader(http.StatusOK)
 }
 
@@ -62,7 +63,7 @@ func (handler *MetricsHandler) UpdateMetricsJSON(res http.ResponseWriter, req *h
 		return
 	}
 
-	handler.auditMetrics(req, requestMetric.ID)
+	handler.auditMetrics(req.RemoteAddr, requestMetric.ID)
 	writeMetricsJSON(res, requestMetric)
 }
 
@@ -108,7 +109,7 @@ func (handler *MetricsHandler) UpdateBatchMetricsJSON(res http.ResponseWriter, r
 		return
 	}
 
-	handler.auditBatch(req, requestMetrics)
+	handler.auditBatch(req.RemoteAddr, requestMetrics)
 	writeMetricsBatchJSON(res, requestMetrics)
 }
 
@@ -117,30 +118,35 @@ func (handler *MetricsHandler) updateBatchMetricsJSON(req *http.Request) ([]mode
 	if err := json.NewDecoder(req.Body).Decode(&requestMetrics); err != nil {
 		return nil, http.StatusBadRequest, err
 	}
+	status, err := handler.updateBatch(req.Context(), requestMetrics)
+	return requestMetrics, status, err
+}
+
+func (handler *MetricsHandler) updateBatch(ctx context.Context, requestMetrics []model.Metrics) (int, error) {
 	if len(requestMetrics) == 0 {
-		return nil, http.StatusBadRequest, fmt.Errorf("batch is empty")
+		return http.StatusBadRequest, fmt.Errorf("batch is empty")
 	}
 
 	for _, metric := range requestMetrics {
 		switch metric.MType {
 		case model.Counter:
 			if metric.Delta == nil {
-				return nil, http.StatusBadRequest, fmt.Errorf("delta is required for %q", metric.ID)
+				return http.StatusBadRequest, fmt.Errorf("delta is required for %q", metric.ID)
 			}
 		case model.Gauge:
 			if metric.Value == nil {
-				return nil, http.StatusBadRequest, fmt.Errorf("value is required for %q", metric.ID)
+				return http.StatusBadRequest, fmt.Errorf("value is required for %q", metric.ID)
 			}
 		default:
-			return nil, http.StatusBadRequest, fmt.Errorf("unknown metric type \"%s\"", metric.MType)
+			return http.StatusBadRequest, fmt.Errorf("unknown metric type \"%s\"", metric.MType)
 		}
 	}
 
-	if err := handler.storage.UpdateBatch(req.Context(), requestMetrics); err != nil {
-		return nil, http.StatusInternalServerError, err
+	if err := handler.storage.UpdateBatch(ctx, requestMetrics); err != nil {
+		return http.StatusInternalServerError, err
 	}
 
-	return requestMetrics, http.StatusOK, nil
+	return http.StatusOK, nil
 }
 
 func writeMetricsJSON(res http.ResponseWriter, metric model.Metrics) {

@@ -19,6 +19,7 @@ func TestParseServerJSONConfig(t *testing.T) {
 	t.Setenv("KEY", "")
 	t.Setenv("AUDIT_FILE", "")
 	t.Setenv("AUDIT_URL", "")
+	t.Setenv("TRUSTED_SUBNET", "")
 
 	path := filepath.Join(t.TempDir(), "server.json")
 	if err := os.WriteFile(path, []byte(`{
@@ -30,7 +31,8 @@ func TestParseServerJSONConfig(t *testing.T) {
 		"crypto_key": "private.pem",
 		"key": "signature",
 		"audit_file": "audit.jsonl",
-		"audit_url": "http://localhost/audit"
+		"audit_url": "http://localhost/audit",
+		"trusted_subnet": "192.0.2.0/24"
 	}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -39,15 +41,22 @@ func TestParseServerJSONConfig(t *testing.T) {
 	want := ServerConfig{
 		Address: "env:8080", StoreInterval: 500 * time.Millisecond, FileStoragePath: "metrics.json",
 		CryptoKey: "private.pem", Key: "signature", AuditFile: "audit.jsonl", AuditURL: "http://localhost/audit",
+		TrustedSubnet: "192.0.2.0/24",
 	}
 	if err != nil || cfg != want {
 		t.Fatalf("config = %+v, error = %v, want %+v", cfg, err, want)
 	}
 
 	t.Setenv("STORE_FILE", "env.json")
-	cfg, err = ParseConfig[ServerConfig]([]string{"-c", path, "-f", "flag.json", "-i", "0"})
-	if err != nil || cfg.FileStoragePath != "env.json" || cfg.StoreInterval != 0 {
-		t.Fatalf("storage path = %q, interval = %v, error = %v", cfg.FileStoragePath, cfg.StoreInterval, err)
+	cfg, err = ParseConfig[ServerConfig]([]string{"-c", path, "-f", "flag.json", "-i", "0", "-t", "198.51.100.0/24"})
+	if err != nil || cfg.FileStoragePath != "env.json" || cfg.StoreInterval != 0 || cfg.TrustedSubnet != "198.51.100.0/24" {
+		t.Fatalf("config = %+v, error = %v", cfg, err)
+	}
+
+	t.Setenv("TRUSTED_SUBNET", "2001:db8::/32")
+	cfg, err = ParseConfig[ServerConfig]([]string{"-c", path, "-t", "198.51.100.0/24"})
+	if err != nil || cfg.TrustedSubnet != "2001:db8::/32" {
+		t.Fatalf("trusted subnet = %q, error = %v, want 2001:db8::/32", cfg.TrustedSubnet, err)
 	}
 }
 

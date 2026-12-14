@@ -6,13 +6,13 @@ import (
 	"crypto/rsa"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"testing"
 	"time"
 
 	"github.com/MeleshinDA-1/metrics-collector/internal/handler"
 	"github.com/MeleshinDA-1/metrics-collector/internal/handler/health"
 	"github.com/MeleshinDA-1/metrics-collector/internal/handler/metrics"
-	"github.com/MeleshinDA-1/metrics-collector/internal/handler/middleware"
 	"github.com/MeleshinDA-1/metrics-collector/internal/metriccrypto"
 	"github.com/MeleshinDA-1/metrics-collector/internal/model"
 	"github.com/MeleshinDA-1/metrics-collector/internal/repository"
@@ -26,8 +26,9 @@ func TestEncryptedReportsPreserveGzipAndSignature(t *testing.T) {
 	}
 	const signingKey = "test-key"
 	storage := repository.NewMemStorage()
-	router := handler.NewRouter(metrics.NewMetricsHandler(storage), health.NewPingHandler(nil), signingKey)
-	server := httptest.NewServer(middleware.DecryptMetrics(private, router))
+	subnet := netip.MustParsePrefix("127.0.0.0/8")
+	router := handler.NewRouterWithProtection(metrics.NewMetricsHandler(storage), health.NewPingHandler(nil), signingKey, subnet, private)
+	server := httptest.NewServer(router)
 	defer server.Close()
 
 	sender := newMetricsSender(server.URL, time.Second, 1, signingKey, retry.NewPolicy())
@@ -50,9 +51,10 @@ func TestEncryptedReportsPreserveGzipAndSignature(t *testing.T) {
 	}
 	body[len(body)-1] ^= 1
 	request := httptest.NewRequest(http.MethodPost, "/updates/", bytes.NewReader(body))
+	request.Header.Set("X-Real-IP", "127.0.0.1")
 	request.Header.Set("Content-Encoding", metriccrypto.ContentEncoding)
 	response := httptest.NewRecorder()
-	middleware.DecryptMetrics(private, router).ServeHTTP(response, request)
+	router.ServeHTTP(response, request)
 	if response.Code != http.StatusBadRequest {
 		t.Fatalf("tampered batch: status = %d, want 400", response.Code)
 	}
