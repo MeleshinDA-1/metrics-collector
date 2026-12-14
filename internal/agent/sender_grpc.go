@@ -2,23 +2,17 @@ package agent
 
 import (
 	"context"
-	"fmt"
 
 	"github.com/MeleshinDA-1/metrics-collector/internal/model"
 	"github.com/MeleshinDA-1/metrics-collector/internal/network"
 	metricspb "github.com/MeleshinDA-1/metrics-collector/internal/proto"
+	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
+	"google.golang.org/grpc/status"
 )
 
 func (sender *metricsSender) sendGRPCBatch(ctx context.Context, batch []model.Metrics) error {
-	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
-	defer cancel()
-
-	ip, err := localIP(ctx, sender.grpcAddress)
-	if err != nil {
-		return fmt.Errorf("determine the agent IP: %w", err)
-	}
-	ctx = metadata.AppendToOutgoingContext(ctx, network.RealIPHeader, ip)
+	ctx = metadata.AppendToOutgoingContext(ctx, network.RealIPHeader, sender.grpcIP)
 	request := &metricspb.UpdateMetricsRequest{Metrics: make([]*metricspb.Metric, 0, len(batch))}
 	for _, metric := range batch {
 		entry := &metricspb.Metric{Id: metric.ID}
@@ -33,6 +27,13 @@ func (sender *metricsSender) sendGRPCBatch(ctx context.Context, batch []model.Me
 		request.Metrics = append(request.Metrics, entry)
 	}
 
-	_, err = sender.grpcClient.UpdateMetrics(ctx, request)
-	return err
+	return sender.retryPolicy.Do(ctx, func(ctx context.Context) error {
+		ctx, cancel := context.WithTimeout(ctx, requestTimeout)
+		defer cancel()
+
+		_, err := sender.grpcClient.UpdateMetrics(ctx, request)
+		return err
+	}, func(err error) bool {
+		return status.Code(err) == codes.Unavailable
+	})
 }

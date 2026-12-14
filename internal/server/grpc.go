@@ -17,11 +17,7 @@ import (
 	"google.golang.org/grpc/status"
 )
 
-func startGRPC(group *errgroup.Group, ctx context.Context, address string, subnet netip.Prefix, service metricspb.MetricsServer) error {
-	listener, err := net.Listen("tcp", address)
-	if err != nil {
-		return fmt.Errorf("listen for gRPC: %w", err)
-	}
+func startGRPC(group *errgroup.Group, ctx context.Context, listener net.Listener, subnet netip.Prefix, service metricspb.MetricsServer) {
 	server := grpc.NewServer(grpc.UnaryInterceptor(checkTrustedSubnet(subnet)))
 	metricspb.RegisterMetricsServer(server, service)
 	group.Go(func() error {
@@ -37,7 +33,6 @@ func startGRPC(group *errgroup.Group, ctx context.Context, address string, subne
 		server.GracefulStop()
 		return nil
 	})
-	return nil
 }
 
 func checkTrustedSubnet(subnet netip.Prefix) grpc.UnaryServerInterceptor {

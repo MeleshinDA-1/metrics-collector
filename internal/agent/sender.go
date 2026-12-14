@@ -25,7 +25,7 @@ type metricsSender struct {
 	publicKey      *rsa.PublicKey
 	retryPolicy    retry.Policy
 	grpcClient     metricspb.MetricsClient
-	grpcAddress    string
+	grpcIP         string
 }
 
 func newMetricsSender(

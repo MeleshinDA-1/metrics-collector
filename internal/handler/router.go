@@ -2,7 +2,9 @@
 package handler
 
 import (
+	"crypto/rsa"
 	"net/http"
+	"net/netip"
 
 	"github.com/MeleshinDA-1/metrics-collector/internal/handler/middleware"
 	"github.com/gorilla/mux"
@@ -31,32 +33,58 @@ func NewRouter(
 	pingEndpoints PingEndpoints,
 	signingKey string,
 ) http.Handler {
+	return NewRouterWithProtection(metricsEndpoints, pingEndpoints, signingKey, netip.Prefix{}, nil)
+}
+
+func NewRouterWithProtection(
+	metricsEndpoints MetricsEndpoints,
+	pingEndpoints PingEndpoints,
+	signingKey string,
+	subnet netip.Prefix,
+	privateKey *rsa.PrivateKey,
+) http.Handler {
 	router := mux.NewRouter()
+	sign := middleware.SigningMiddleware(signingKey)
+	wrap := func(next http.Handler) http.Handler {
+		return middleware.LoggingMiddleware(middleware.CompressingMiddleware(sign(next)))
+	}
 
-	registerMetricsRoutes(router, metricsEndpoints)
-	registerPingRoutes(router, pingEndpoints)
-
-	return middleware.LoggingMiddleware(
-		middleware.CompressingMiddleware(
-			middleware.SigningMiddleware(signingKey)(router),
-		),
-	)
+	router.NotFoundHandler = wrap(http.NotFoundHandler())
+	router.MethodNotAllowedHandler = wrap(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusMethodNotAllowed)
+	}))
+	registerMetricsRoutes(router, metricsEndpoints, wrap, subnet, privateKey)
+	registerPingRoutes(router, pingEndpoints, wrap)
+	return router
 }
 
-func registerMetricsRoutes(r *mux.Router, metricsEndpoints MetricsEndpoints) {
-	r.HandleFunc("/", metricsEndpoints.ListMetrics).Methods(http.MethodGet)
+func registerMetricsRoutes(
+	r *mux.Router,
+	metricsEndpoints MetricsEndpoints,
+	wrap mux.MiddlewareFunc,
+	subnet netip.Prefix,
+	privateKey *rsa.PrivateKey,
+) {
+	updateJSON := middleware.RequireTrustedSubnet(wrap(http.HandlerFunc(metricsEndpoints.UpdateMetricsJSON)), subnet)
+	updatePath := middleware.RequireTrustedSubnet(wrap(http.HandlerFunc(metricsEndpoints.UpdateMetrics)), subnet)
+	updateBatch := wrap(http.HandlerFunc(metricsEndpoints.UpdateBatchMetricsJSON))
+	if privateKey != nil {
+		updateBatch = middleware.DecryptMetrics(privateKey, updateBatch)
+	}
+	updateBatch = middleware.RequireTrustedSubnet(updateBatch, subnet)
 
-	r.HandleFunc("/update", metricsEndpoints.UpdateMetricsJSON).Methods(http.MethodPost)
-	r.HandleFunc("/update/", metricsEndpoints.UpdateMetricsJSON).Methods(http.MethodPost)
-	r.HandleFunc("/updates/", metricsEndpoints.UpdateBatchMetricsJSON).Methods(http.MethodPost)
-	r.HandleFunc("/value", metricsEndpoints.ValueMetricsJSON).Methods(http.MethodPost)
-	r.HandleFunc("/value/", metricsEndpoints.ValueMetricsJSON).Methods(http.MethodPost)
-
-	r.HandleFunc("/update/{metricType}/{metricName}/{metricValue}", metricsEndpoints.UpdateMetrics).Methods(http.MethodPost)
-	r.HandleFunc("/value/{metricType}/{metricName}", metricsEndpoints.ValueMetrics).Methods(http.MethodGet)
+	r.Handle("/", wrap(http.HandlerFunc(metricsEndpoints.ListMetrics))).Methods(http.MethodGet)
+	r.Handle("/update", updateJSON).Methods(http.MethodPost)
+	r.Handle("/update/", updateJSON).Methods(http.MethodPost)
+	r.Handle("/updates/", updateBatch).Methods(http.MethodPost)
+	r.Handle("/value", wrap(http.HandlerFunc(metricsEndpoints.ValueMetricsJSON))).Methods(http.MethodPost)
+	r.Handle("/value/", wrap(http.HandlerFunc(metricsEndpoints.ValueMetricsJSON))).Methods(http.MethodPost)
+	r.Handle("/update/{metricType}/{metricName}/{metricValue}", updatePath).Methods(http.MethodPost)
+	r.Handle("/value/{metricType}/{metricName}", wrap(http.HandlerFunc(metricsEndpoints.ValueMetrics))).Methods(http.MethodGet)
 }
 
-func registerPingRoutes(r *mux.Router, pingEndpoints PingEndpoints) {
-	r.HandleFunc("/ping", pingEndpoints.PingDB).Methods(http.MethodGet)
-	r.HandleFunc("/ping/", pingEndpoints.PingDB).Methods(http.MethodGet)
+func registerPingRoutes(r *mux.Router, pingEndpoints PingEndpoints, wrap mux.MiddlewareFunc) {
+	ping := wrap(http.HandlerFunc(pingEndpoints.PingDB))
+	r.Handle("/ping", ping).Methods(http.MethodGet)
+	r.Handle("/ping/", ping).Methods(http.MethodGet)
 }

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/netip"
 	"net/url"
@@ -17,7 +18,6 @@ import (
 	"github.com/MeleshinDA-1/metrics-collector/internal/handler"
 	"github.com/MeleshinDA-1/metrics-collector/internal/handler/health"
 	"github.com/MeleshinDA-1/metrics-collector/internal/handler/metrics"
-	"github.com/MeleshinDA-1/metrics-collector/internal/handler/middleware"
 	"github.com/MeleshinDA-1/metrics-collector/internal/metriccrypto"
 	"github.com/MeleshinDA-1/metrics-collector/internal/repository"
 	"github.com/MeleshinDA-1/metrics-collector/internal/retry"
@@ -38,6 +38,10 @@ const (
 // Штатная остановка ждёт запросы в пределах срока, затем сохраняет снимок,
 // если файловое хранение включено.
 func Run(ctx context.Context, serverConfig config.ServerConfig) error {
+	return runWithListeners(ctx, serverConfig, nil, nil)
+}
+
+func runWithListeners(ctx context.Context, serverConfig config.ServerConfig, httpListener, grpcListener net.Listener) error {
 	var trustedSubnet netip.Prefix
 	if serverConfig.TrustedSubnet != "" {
 		var err error
@@ -145,27 +149,42 @@ func Run(ctx context.Context, serverConfig config.ServerConfig) error {
 		}
 	}
 
-	router := handler.NewRouter(metricsEndpoints, health.NewPingHandler(pinger), serverConfig.Key)
-	if private != nil {
-		router = middleware.DecryptMetrics(private, router)
-	}
-	router = middleware.RestrictMetricUpdates(router, trustedSubnet)
+	router := handler.NewRouterWithProtection(metricsEndpoints, health.NewPingHandler(pinger), serverConfig.Key, trustedSubnet, private)
 	httpServer := &http.Server{
 		Addr:        serverConfig.Address,
 		Handler:     router,
 		ReadTimeout: requestReadTimeout,
 	}
 
+	if httpListener == nil {
+		address := httpServer.Addr
+		if address == "" {
+			address = ":http"
+		}
+		var err error
+		httpListener, err = net.Listen("tcp", address)
+		if err != nil {
+			return fmt.Errorf("listen for HTTP: %w", err)
+		}
+	}
+	defer httpListener.Close()
+	if grpcListener == nil && serverConfig.GRPCAddress != "" {
+		var err error
+		grpcListener, err = net.Listen("tcp", serverConfig.GRPCAddress)
+		if err != nil {
+			return fmt.Errorf("listen for gRPC: %w", err)
+		}
+	}
+
 	group, groupCtx := errgroup.WithContext(ctx)
-	if serverConfig.GRPCAddress != "" {
+	if grpcListener != nil {
+		defer grpcListener.Close()
 		var flush func(context.Context) error
 		if serverConfig.StoreInterval == 0 {
 			flush = saveMetrics
 		}
 		service := metrics.NewGRPCHandler(metricsHandler, flush)
-		if err := startGRPC(group, groupCtx, serverConfig.GRPCAddress, trustedSubnet, service); err != nil {
-			return err
-		}
+		startGRPC(group, groupCtx, grpcListener, trustedSubnet, service)
 	}
 	if flusher != nil {
 		group.Go(func() error {
@@ -174,7 +193,7 @@ func Run(ctx context.Context, serverConfig config.ServerConfig) error {
 	}
 
 	group.Go(func() error {
-		if err := httpServer.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		if err := httpServer.Serve(httpListener); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			return fmt.Errorf("run http server: %w", err)
 		}
 

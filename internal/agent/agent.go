@@ -31,13 +31,17 @@ func Run(ctx context.Context, agentConfig config.AgentConfig) error {
 		if _, _, err := net.SplitHostPort(agentConfig.GRPCAddress); err != nil {
 			return fmt.Errorf("parse gRPC server address: %w", err)
 		}
+		ip, err := localIP(ctx, agentConfig.GRPCAddress)
+		if err != nil {
+			return fmt.Errorf("determine the agent IP: %w", err)
+		}
 		connection, err := grpc.NewClient(agentConfig.GRPCAddress, grpc.WithTransportCredentials(insecure.NewCredentials()))
 		if err != nil {
 			return fmt.Errorf("initialize gRPC client: %w", err)
 		}
 		defer connection.Close()
 		sender.grpcClient = metricspb.NewMetricsClient(connection)
-		sender.grpcAddress = agentConfig.GRPCAddress
+		sender.grpcIP = ip
 	} else if agentConfig.CryptoKey != "" {
 		public, err := metriccrypto.ReadPublicKey(agentConfig.CryptoKey)
 		if err != nil {

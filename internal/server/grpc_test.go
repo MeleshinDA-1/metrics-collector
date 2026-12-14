@@ -26,23 +26,22 @@ func TestGRPCUpdatesReachHTTPStorage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer httpListener.Close()
 	grpcListener, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
-		httpListener.Close()
 		t.Fatal(err)
 	}
+	defer grpcListener.Close()
 	httpAddress, grpcAddress := httpListener.Addr().String(), grpcListener.Addr().String()
-	httpListener.Close()
-	grpcListener.Close()
 
 	runCtx, stop := context.WithCancel(t.Context())
 	path := filepath.Join(t.TempDir(), "metrics.json")
 	done := make(chan error, 1)
 	go func() {
-		done <- Run(runCtx, config.ServerConfig{
+		done <- runWithListeners(runCtx, config.ServerConfig{
 			Address: httpAddress, GRPCAddress: grpcAddress,
 			TrustedSubnet: "127.0.0.0/8", FileStoragePath: path,
-		})
+		}, httpListener, grpcListener)
 	}()
 	defer func() {
 		stop()
